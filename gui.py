@@ -10,6 +10,8 @@ non-technical users:
 - Live progress bar with subtle cancellation, one-click copy, and folder access
 """
 
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 import sys
 import threading
@@ -59,6 +61,33 @@ APP_NAME = "VideoTranscribe"
 SETTINGS_ORG = "VideoTranscribe"
 SETTINGS_APP = "VideoTranscribe"
 SETTING_SUBTITLED_VIDEO = "create_subtitled_video"
+LOG_FILENAME = "videotranscribe.log"
+
+logger = logging.getLogger("videotranscribe.gui")
+
+
+def configure_logging() -> Optional[Path]:
+    """Configure a rotating debug log in <Documents>/Transcripts/videotranscribe.log."""
+    try:
+        log_dir = get_gui_output_dir()
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / LOG_FILENAME
+        handler = RotatingFileHandler(
+            log_path,
+            maxBytes=1_000_000,
+            backupCount=2,
+            encoding="utf-8",
+        )
+        handler.setFormatter(
+            logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+        )
+        root_logger = logging.getLogger("videotranscribe")
+        root_logger.setLevel(logging.INFO)
+        if not root_logger.handlers:
+            root_logger.addHandler(handler)
+        return log_path
+    except Exception:
+        return None
 
 # ---------------------------------------------------------------------------
 # Design Tokens (Deep Pine & Warm Stone — Valid Qt QSS Only)
@@ -589,6 +618,12 @@ class TranscriptionWorker(QThread):
 
     def run(self):
         try:
+            logger.info(
+                "Starting transcription batch (%d file(s), create_video=%s, model=%s)",
+                len(self.files),
+                self.create_video,
+                self.model_size,
+            )
             vocab_file = get_default_vocab_file()
             vocab_terms = load_vocabulary(vocab_file) if vocab_file.exists() else []
             initial_prompt, hotwords = build_seeding(vocab_terms=vocab_terms)
@@ -640,8 +675,10 @@ class TranscriptionWorker(QThread):
                     if res.cancelled:
                         break
 
+            logger.info("Finished transcription batch (results=%d, cancelled=%s)", len(results), self.cancel_event.is_set())
             self.finished_batch.emit(results, self.cancel_event.is_set())
         except Exception as exc:
+            logger.exception("Transcription failed")
             self.failed.emit(str(exc))
 
 
@@ -1034,7 +1071,10 @@ class MainWindow(QMainWindow):
 
     def _on_failed(self, error_message: str):
         self._reset_running_state()
-        self._show_notice(f"Something went wrong while transcribing: {error_message}")
+        self._show_notice(
+            f"Something went wrong while transcribing: {error_message} "
+            f"(details saved to {LOG_FILENAME})"
+        )
 
     def _reset_running_state(self):
         self.progress_card.setVisible(False)
@@ -1077,6 +1117,14 @@ class MainWindow(QMainWindow):
 
 
 def main():
+    log_path = configure_logging()
+    logger.info(
+        "Launching %s (Python %s, platform=%s, log=%s)",
+        APP_NAME,
+        sys.version.split()[0],
+        sys.platform,
+        log_path,
+    )
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(SETTINGS_ORG)
