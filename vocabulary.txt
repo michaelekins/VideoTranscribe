@@ -1,0 +1,7 @@
+# Add custom vocabulary, proper names, brand names, or industry terms here.
+# Whisper will use these to seed its recognition and spelling.
+# One word or phrase per line (lines starting with # are ignored).
+
+# AcmeCorp
+# Kubernetes
+

@@ -1,0 +1,75 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+env/
+venv/
+.venv/
+ENV/
+
+# HuggingFace & model caches
+models--*
+*.bin
+*.onnx
+
+# All video and audio media files
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.flv
+*.wmv
+*.m4v
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.ogg
+*.flac
+*.wma
+*.opus
+
+# Input queue: ignore media, keep folder
+input/*
+!input/.gitkeep
+
+# Output directory: ignore all processed video folders and transcripts, keep folder
+output/*
+!output/.gitkeep
+
+# Gemini export directory: ignore all bundled transcript exports
+gemini_export/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local AI / Repowise tooling
+.repowise/
+.claude/
+.github/copilot-instructions.md
+
+# Environment & secrets
+.env
+.env.*
+
+# Standalone subtitle, transcript, log, database, and audit files
+*.srt
+*.vtt
+*_readable.txt
+*_transcript.*
+*.log
+*.db
+*.sqlite
+audit_scan.py
+

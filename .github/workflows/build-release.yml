@@ -1,0 +1,117 @@
+name: Build Standalone Desktop Apps
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+      - ".gitignore"
+      - "LICENSE"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+# Cancel superseded builds when pushing multiple commits to main quickly
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-release:
+    name: Prepare GitHub Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+    steps:
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag_name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_name=latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update rolling latest release
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Build
+          target_commitish: ${{ github.sha }}
+          body: |
+            Automatically built from `main` (commit `${{ github.sha }}`).
+
+            Direct download links always point to this release:
+            - **Windows:** `VideoTranscribe-Windows.zip`
+            - **macOS (Apple Silicon):** `VideoTranscribe-macOS-AppleSilicon.zip`
+            - **Linux / Fedora:** `VideoTranscribe-Linux.tar.gz`
+          make_latest: true
+
+      - name: Create or update versioned release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          make_latest: true
+          generate_release_notes: true
+
+  build:
+    name: Build (${{ matrix.os_label }})
+    needs: prepare-release
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_label: Windows
+            runner: windows-latest
+            artifact_name: VideoTranscribe-Windows.zip
+          - os_label: macOS-AppleSilicon
+            runner: macos-latest
+            artifact_name: VideoTranscribe-macOS-AppleSilicon.zip
+          - os_label: Linux
+            runner: ubuntu-22.04
+            artifact_name: VideoTranscribe-Linux.tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-gui.txt pyinstaller
+
+      - name: Build with PyInstaller
+        run: pyinstaller --clean --noconfirm VideoTranscribe.spec
+
+      - name: Package Windows bundle
+        if: matrix.os_label == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/VideoTranscribe -DestinationPath ${{ matrix.artifact_name }}
+
+      - name: Package macOS app bundle
+        if: matrix.os_label == 'macOS-AppleSilicon'
+        run: |
+          cd dist
+          ditto -c -k --sequesterRsrc --keepParent VideoTranscribe.app ../${{ matrix.artifact_name }}
+
+      - name: Package Linux bundle
+        if: matrix.os_label == 'Linux'
+        run: |
+          tar -czf ${{ matrix.artifact_name }} -C dist VideoTranscribe
+
+      - name: Upload asset directly to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.prepare-release.outputs.tag_name }}" "${{ matrix.artifact_name }}" --clobber
